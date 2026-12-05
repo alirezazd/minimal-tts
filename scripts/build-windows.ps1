@@ -23,21 +23,8 @@ try {
     }
     if (-not (Test-Path models\kokoro.onnx)) { throw 'models\kokoro.onnx missing: run scripts/get-models.sh' }
 
-    # espeak-ng 1.51 — the version the Ubuntu 24.04 AppImage build vendors, so
-    # both platforms phonemize identically. An administrative install unpacks
-    # the MSI without installing anything.
-    if (-not (Test-Path vendor\libespeak-ng.dll)) {
-        $msi = Join-Path $work 'espeak-ng-X64.msi'
-        $x = Join-Path $work 'espeak'
-        New-Item -ItemType Directory -Force $work, $x | Out-Null
-        curl.exe -L -f --retry 3 -o $msi https://github.com/espeak-ng/espeak-ng/releases/download/1.51/espeak-ng-X64.msi
-        if ($LASTEXITCODE) { throw 'espeak-ng download failed' }
-        $p = Start-Process msiexec -ArgumentList "/a `"$msi`" /qn TARGETDIR=`"$x`"" -Wait -PassThru
-        if ($p.ExitCode) { throw "msiexec /a failed ($($p.ExitCode))" }
-        New-Item -ItemType Directory -Force vendor | Out-Null
-        Copy-Item "$x\eSpeak NG\libespeak-ng.dll" vendor\
-        Copy-Item -Recurse "$x\eSpeak NG\espeak-ng-data" vendor\
-    }
+    # espeak-ng 1.51, the same version the AppImage vendors
+    & (Join-Path $PSScriptRoot get-espeak-windows.ps1)
 
     # VC++ runtime, app-local: both the exe and libespeak-ng.dll import it, and
     # a clean Windows doesn't have it. The loader searches the exe's directory
@@ -76,12 +63,16 @@ try {
     Write-Host "built: $zip"
 
     # the installer, from the same folder; the icon is the one build.rs
-    # rendered into the exe
+    # rendered into the exe. Cargo 1.98 keeps build script output in
+    # build\minimal-tts-<hash>\out and cargo 1.100 in
+    # build\minimal-tts\<hash>\out, so look in both.
     $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
     if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
     if (-not (Test-Path $iscc)) { throw 'Inno Setup 6 (ISCC.exe) not found' }
-    $ico = Get-ChildItem target\release\build\minimal-tts-*\out\minimal-tts.ico |
+    $ico = Get-ChildItem target\release\build\minimal-tts-*\out\minimal-tts.ico,
+        target\release\build\minimal-tts\*\out\minimal-tts.ico -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime | Select-Object -Last 1
+    if (-not $ico) { throw 'minimal-tts.ico not found under target\release\build' }
     & $iscc /Q "/DAppVersion=$($version.TrimStart('v'))" "/DSourceDir=$pkg" "/DIconFile=$($ico.FullName)" `
         "/DOutputDir=$dist" "/DOutputName=$name-setup" scripts\minimal-tts.iss
     if ($LASTEXITCODE) { throw 'ISCC failed' }

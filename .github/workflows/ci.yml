@@ -1,0 +1,101 @@
+name: CI
+
+# Every pull request and every push to master. Formatting and clippy, then the
+# unit, CLI and end-to-end tests on Linux and Windows with the real model and
+# espeak-ng 1.51. The release workflow calls this too, so nothing is published
+# from a commit that fails it.
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a pull request cancels its older run. Runs on master all finish.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # No debug info, for faster links and a smaller cache. A failing test still
+  # reports its file and line.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  lint:
+    name: Format and clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Install system libraries
+        # The -dev packages the build scripts need, as in release.yml
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libfontconfig1-dev libssl-dev
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+  test:
+    name: Test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-24.04
+          - name: Windows
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      # Synthesis tests fail instead of skipping when espeak-ng or the model is
+      # missing, and the corpus is held to its espeak-ng 1.51 snapshots.
+      MTTS_E2E: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install system libraries and espeak-ng
+        if: runner.os == 'Linux'
+        # Ubuntu 24.04 ships espeak-ng 1.51, the version the AppImage vendors
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libfontconfig1-dev libssl-dev espeak-ng
+          espeak-ng --version
+
+      - name: Vendor espeak-ng 1.51
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/get-espeak-windows.ps1
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Cache model weights
+        uses: actions/cache@v6
+        with:
+          path: models
+          key: models-${{ runner.os }}-${{ hashFiles('scripts/get-models.sh') }}
+
+      - name: Fetch model and voices
+        shell: bash
+        run: ./scripts/get-models.sh
+
+      - name: Test
+        run: cargo test --locked

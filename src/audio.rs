@@ -134,13 +134,7 @@ impl Audio {
             f => anyhow::bail!("unsupported sample format {f}"),
         };
         stream.play()?;
-        Ok(Self {
-            _stream: stream,
-            state,
-            paused,
-            epoch: Arc::new(AtomicU64::new(0)),
-            clock,
-        })
+        Ok(Self { _stream: stream, state, paused, epoch: Arc::new(AtomicU64::new(0)), clock })
     }
 
     /// Invalidate everything queued and start playing `seg` immediately.
@@ -150,8 +144,7 @@ impl Audio {
         let mut s = self.state.lock().unwrap();
         s.queue.clear();
         s.pos = seg.offset as f64;
-        self.clock
-            .store(((seg.sentence as u64) << 32) | seg.offset as u64, Ordering::Relaxed);
+        self.clock.store(((seg.sentence as u64) << 32) | seg.offset as u64, Ordering::Relaxed);
         s.cur = Some(seg);
         epoch
     }

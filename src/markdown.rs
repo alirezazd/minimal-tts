@@ -11,7 +11,12 @@ use std::sync::OnceLock;
 pub fn mask(text: &str) -> String {
     let mut out = text.to_string();
     for (re, keep) in rules() {
-        out = re.replace_all(&out, |c: &Captures| blank_except(c, *keep)).into_owned();
+        // replace_all panics when a rule runs out of backtracking budget (a
+        // ~2.7 KB line of " *a" does it); skip that rule instead, so the
+        // worst case is a marker read aloud, not a dead reader thread
+        if let Ok(masked) = re.try_replacen(&out, 0, |c: &Captures| blank_except(c, *keep)) {
+            out = masked.into_owned();
+        }
     }
     out
 }
@@ -105,5 +110,58 @@ mod tests {
         let m = mask(s);
         assert_eq!(m.len(), s.len());
         assert!(m.contains("café") && m.contains("naïve") && !m.contains('*'));
+    }
+
+    #[test]
+    fn a_pathological_line_does_not_panic() {
+        // about 2.2x the length where the emphasis rule exhausts fancy-regex's
+        // backtracking budget; sentence_ranges caps real input at 1200 bytes
+        let s = " *a".repeat(2000);
+        assert_eq!(mask(&s).len(), s.len());
+    }
+
+    #[test]
+    fn only_markers_change_and_only_into_spaces() {
+        // a fixed xorshift sequence over markdown-heavy fragments
+        const BITS: &[&str] = &[
+            "*",
+            "**",
+            "_",
+            "__",
+            "~~",
+            "`",
+            "```",
+            "# ",
+            "- ",
+            "> ",
+            "[",
+            "](",
+            ")",
+            "![",
+            "\n",
+            " ",
+            "word",
+            "snake_case",
+            "2 * 3",
+            "é",
+            "✓",
+            "—",
+            "http://x.y",
+        ];
+        let mut seed = 0x9e37_79b9_u32;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as usize
+        };
+        for _ in 0..3000 {
+            let s: String = (0..next() % 24).map(|_| BITS[next() % BITS.len()]).collect();
+            let m = mask(&s);
+            assert_eq!(m.len(), s.len(), "{s:?}");
+            for (a, b) in s.bytes().zip(m.bytes()) {
+                assert!(a == b || b == b' ', "{s:?} became {m:?}");
+            }
+        }
     }
 }

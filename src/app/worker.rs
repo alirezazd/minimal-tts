@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 
 pub(crate) const CACHE_CAP: usize = 384; // a full 25k-char doc (~300 sentences) stays resident
-// ---------------------------------------------------------------- worker
+                                         // ---------------------------------------------------------------- worker
 
 pub(crate) type Key = (String, u32, String); // (voice, speed*100, sentence text)
 
