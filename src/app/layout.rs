@@ -45,7 +45,6 @@ pub(crate) struct Doc {
     pub(crate) height: f32,
 }
 
-
 pub(crate) fn word_ranges(raw: &str) -> Vec<(usize, usize)> {
     let bytes = raw.as_bytes();
     let mut v = Vec::new();
@@ -89,9 +88,9 @@ pub(crate) fn build_doc(raw: &str, logical_width: f32, scale: f32) -> Doc {
     let mut builder = lcx.ranged_builder(&mut fcx, raw, scale, false);
     // sharedparley pins line height to the font's own metrics ratio; for the
     // patched font that ratio is exactly 30px / 16px
-    builder.push_default(parley::StyleProperty::LineHeight(
-        style::LineHeight::FontSizeRelative(LINE_H / FONT_PX),
-    ));
+    builder.push_default(parley::StyleProperty::LineHeight(style::LineHeight::FontSizeRelative(
+        LINE_H / FONT_PX,
+    )));
     let families = [
         style::FontFamilyName::named(APP_FONT_FAMILY),
         style::FontFamilyName::Generic(style::GenericFamily::SansSerif),
@@ -159,7 +158,8 @@ pub(crate) fn build_doc(raw: &str, logical_width: f32, scale: f32) -> Doc {
         word_of.push((si as u32, infos[si].n_words as u32));
         infos[si].n_words += 1;
         let (x0, x1, top) = geo[k];
-        let (x0, x1, top) = if x0 > x1 { (0.0, 0.0, 0.0) } else { (x0 / scale, x1 / scale, top / scale) };
+        let (x0, x1, top) =
+            if x0 > x1 { (0.0, 0.0, 0.0) } else { (x0 / scale, x1 / scale, top / scale) };
         ui_words.push(WordUi {
             text: raw[a..b].into(),
             x: x0,
@@ -233,8 +233,7 @@ pub(crate) fn make_blob(rgb: (u8, u8, u8), core_alpha: f32, stops: &[(f32, f32)]
     let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(N, N);
     let half = N as f32 / 2.0;
     let (cr, cg, cb) = (rgb.0 as f32 / 255.0, rgb.1 as f32 / 255.0, rgb.2 as f32 / 255.0);
-    let mut seed: u32 = (rgb.0 as u32)
-        .wrapping_mul(73_856_093)
+    let mut seed: u32 = (rgb.0 as u32).wrapping_mul(73_856_093)
         ^ (rgb.1 as u32).wrapping_mul(19_349_663)
         ^ (rgb.2 as u32).wrapping_mul(83_492_791)
         | 1;
@@ -250,12 +249,8 @@ pub(crate) fn make_blob(rgb: (u8, u8, u8), core_alpha: f32, stops: &[(f32, f32)]
             let n = (seed >> 8) as f32 / 16_777_216.0;
             // one noise sample for all channels keeps premultiplied invariants
             let q = |v: f32| (v * 255.0 + n).floor().clamp(0.0, 255.0) as u8;
-            px[(y * N + x) as usize] = slint::Rgba8Pixel {
-                r: q(cr * a),
-                g: q(cg * a),
-                b: q(cb * a),
-                a: q(a),
-            };
+            px[(y * N + x) as usize] =
+                slint::Rgba8Pixel { r: q(cr * a), g: q(cg * a), b: q(cb * a), a: q(a) };
         }
     }
     slint::Image::from_rgba8_premultiplied(buf)
@@ -270,7 +265,7 @@ pub(crate) const DROP_STOPS: [(f32, f32); 5] =
 mod tests {
     use super::*;
 
-        #[test]
+    #[test]
     fn wrapped_word_box_locked_to_first_line() {
         let long = "x".repeat(400); // far wider than the 200px column below
         let text = format!("{long} tail.");

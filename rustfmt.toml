@@ -1,0 +1,3 @@
+# Closest to the hand-formatted style the code had before rustfmt: short
+# bodies, struct literals and call chains stay on one line when they fit.
+use_small_heuristics = "Max"

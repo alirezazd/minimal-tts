@@ -16,6 +16,7 @@ pub const SAMPLE_RATE: u32 = 24_000;
 const LOWPASS_HZ: f32 = 8000.0;
 const LOWPASS_HZ_FEMALE: f32 = 11000.0;
 /// Voice ids grouped for the picker; also what `--list-voices` prints.
+#[rustfmt::skip]
 pub const VOICE_GROUPS: &[(&str, &[&str])] = &[
     ("Custom", &["chad"]),
     ("US male", &["am_michael", "am_fenrir", "am_puck", "am_echo", "am_eric",
@@ -212,10 +213,7 @@ fn parse_npy_f32(buf: &[u8]) -> Result<Vec<f32>> {
         bail!("unsupported npy layout (v{major}): {header}");
     }
     let data = &buf[data_off + header_len..];
-    Ok(data
-        .chunks_exact(4)
-        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect())
+    Ok(data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
 }
 
 fn load_voices(path: &Path) -> Result<HashMap<String, Vec<f32>>> {
@@ -360,7 +358,12 @@ impl Synthesizer {
         Ok(row(voice)?.to_vec())
     }
 
-    fn run_model(&mut self, ids: &[i64], style: Vec<f32>, speed: f32) -> Result<(Vec<f32>, Vec<f32>)> {
+    fn run_model(
+        &mut self,
+        ids: &[i64],
+        style: Vec<f32>,
+        speed: f32,
+    ) -> Result<(Vec<f32>, Vec<f32>)> {
         let mut padded = Vec::with_capacity(ids.len() + 2);
         padded.push(0);
         padded.extend_from_slice(ids);
@@ -391,11 +394,7 @@ impl Synthesizer {
     /// monotonic DP alignment scored by edit distance against per-word solo
     /// phonemizations (espeak merges function words: "with the" → "wɪððə";
     /// and expands numerals: "42" → two phoneme-words).
-    fn align(
-        &self,
-        pwords: &[PhonemeWord],
-        twords: &[(usize, usize, &str)],
-    ) -> Vec<WordTiming> {
+    fn align(&self, pwords: &[PhonemeWord], twords: &[(usize, usize, &str)]) -> Vec<WordTiming> {
         if pwords.is_empty() || twords.is_empty() {
             return Vec::new();
         }
@@ -411,7 +410,9 @@ impl Synthesizer {
                 })
                 .collect();
         }
-        let strip = |s: &str| -> String { s.chars().filter(|c| c.is_alphanumeric() || *c == 'ˈ' || *c == 'ˌ').collect() };
+        let strip = |s: &str| -> String {
+            s.chars().filter(|c| c.is_alphanumeric() || *c == 'ˈ' || *c == 'ˌ').collect()
+        };
         let n = pwords.len();
         let m = twords.len();
         const BIG: usize = usize::MAX / 4;
@@ -431,7 +432,8 @@ impl Synthesizer {
                         continue;
                     }
                     let p: String = pwords[i..i + a].iter().map(|w| strip(&w.phonemes)).collect();
-                    let t: String = twords[j..j + b].iter().map(|&(_, _, w)| strip(&self.solo(w))).collect();
+                    let t: String =
+                        twords[j..j + b].iter().map(|&(_, _, w)| strip(&self.solo(w))).collect();
                     let cost = levenshtein(&p, &t) + (a + b - 2) * 2 + dp[i + a][j + b];
                     if cost < best {
                         best = cost;
@@ -457,8 +459,10 @@ impl Synthesizer {
             } else {
                 // one merged phoneme-word spans several text words: split its
                 // time proportionally by solo phoneme lengths
-                let lens: Vec<usize> =
-                    twords[j..j + b].iter().map(|&(_, _, w)| self.solo(w).chars().count().max(1)).collect();
+                let lens: Vec<usize> = twords[j..j + b]
+                    .iter()
+                    .map(|&(_, _, w)| self.solo(w).chars().count().max(1))
+                    .collect();
                 let total: usize = lens.iter().sum();
                 let mut t = start;
                 for (k, &(s, e, _)) in twords[j..j + b].iter().enumerate() {
@@ -482,7 +486,11 @@ impl Synthesizer {
 
     /// Spread the phoneme-words' total time span across the text words by their
     /// solo phoneme length. A graceful last resort when DP alignment fails.
-    fn proportional(&self, pwords: &[PhonemeWord], twords: &[(usize, usize, &str)]) -> Vec<WordTiming> {
+    fn proportional(
+        &self,
+        pwords: &[PhonemeWord],
+        twords: &[(usize, usize, &str)],
+    ) -> Vec<WordTiming> {
         let start = pwords.first().map_or(0.0, |p| p.start);
         let end = pwords.last().map_or(start, |p| p.end);
         let lens: Vec<usize> =
@@ -504,7 +512,12 @@ impl Synthesizer {
 
     /// Synthesize one sentence/utterance. Returns raw f32 samples at 24 kHz
     /// plus word timings mapped to byte offsets of `text`.
-    pub fn synthesize(&mut self, text: &str, voice: &str, speed: f32) -> Result<(Vec<f32>, Vec<WordTiming>)> {
+    pub fn synthesize(
+        &mut self,
+        text: &str,
+        voice: &str,
+        speed: f32,
+    ) -> Result<(Vec<f32>, Vec<WordTiming>)> {
         // same byte offsets as `text`, so timings still point into the original
         let masked = crate::markdown::mask(text);
         let text = masked.as_str();
@@ -611,7 +624,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-        #[test]
+    #[test]
     fn sentence_ranges_utf8_safe_on_long_persian() {
         // ~3.6 KB of Persian with ZWNJ and no ASCII sentence punctuation
         let fa = "این یک متن طولانی فارسی است که هیچ نقطه‌ای ندارد ".repeat(40);
@@ -624,7 +637,7 @@ mod tests {
         }
     }
 
-        #[test]
+    #[test]
     fn sentence_ranges_progress_on_spaceless_multibyte() {
         // em-dashes, no spaces, no ASCII punctuation — worst case for the cut
         let s = "—".repeat(1000);

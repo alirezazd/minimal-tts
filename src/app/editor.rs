@@ -110,7 +110,7 @@ mod tests {
     use super::*;
     use crate::MainWindow;
 
-        #[test]
+    #[test]
     fn tidy_arms_on_paste_but_not_on_undo() {
         let pasted = "x".repeat(500);
         assert!(arms_tidy(0, &pasted, None), "a big paste arms it");
@@ -127,7 +127,7 @@ mod tests {
         assert!(!arms_tidy(500, &"x".repeat(450), None), "small trims do not");
     }
 
-        #[test]
+    #[test]
     fn sanitize_keeps_newlines_drops_control() {
         // a surviving tab makes TextInput reject the whole insert, which would
         // leave auto-tidy silently doing nothing with the buffer fully selected
@@ -143,7 +143,7 @@ mod tests {
     /// even though every other test passed, because they all dispatched with no
     /// modifier held.
 
-        #[test]
+    #[test]
     fn tidy_applies_while_ctrl_is_still_held() {
         i_slint_backend_testing::init_no_event_loop();
         let ui = MainWindow::new().unwrap();
@@ -178,7 +178,7 @@ mod tests {
     /// TextInput's own edit path. Covers the replacement, Ctrl+Z back to the
     /// messy original, and Ctrl+Y forward again.
 
-        #[test]
+    #[test]
     fn tidy_replacement_undoes_and_redoes() {
         i_slint_backend_testing::init_no_event_loop();
         let ui = MainWindow::new().unwrap();
@@ -194,8 +194,9 @@ mod tests {
 
         ui.invoke_focus_editor();
         ui.invoke_select_all_editor();
-        ui.window()
-            .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: cleaned.clone().into() });
+        ui.window().dispatch_event(slint::platform::WindowEvent::KeyPressed {
+            text: cleaned.clone().into(),
+        });
         assert_eq!(ui.get_editor_text().as_str(), cleaned, "buffer holds the tidied text");
         assert!(!ui.get_editor_text().contains("graph\nnodes"), "line breaks joined");
 
@@ -231,7 +232,7 @@ mod tests {
     /// Control here once left it stuck down, so every following keystroke
     /// became a shortcut and the window closed.
 
-        #[test]
+    #[test]
     fn ctrl_y_redoes_without_stranding_modifiers() {
         i_slint_backend_testing::init_no_event_loop();
         let ui = MainWindow::new().unwrap();

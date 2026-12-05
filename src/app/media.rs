@@ -32,7 +32,11 @@ impl super::App {
             return;
         }
         self.media_tried = true;
-        let config = souvlaki::PlatformConfig { dbus_name: "minimal_tts", display_name: "Minimal TTS", hwnd };
+        let config = souvlaki::PlatformConfig {
+            dbus_name: "minimal_tts",
+            display_name: "Minimal TTS",
+            hwnd,
+        };
         let Ok(mut controls) = souvlaki::MediaControls::new(config) else { return };
         let (tx, rx) = std::sync::mpsc::channel();
         if controls.attach(move |e| drop(tx.send(e))).is_ok() {

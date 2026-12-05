@@ -236,8 +236,8 @@ impl Sink {
             }
         }
         let part = dest.with_extension("wav.part");
-        let f = std::fs::File::create(&part)
-            .map_err(|e| anyhow::anyhow!("{}: {e}", part.display()))?;
+        let f =
+            std::fs::File::create(&part).map_err(|e| anyhow::anyhow!("{}: {e}", part.display()))?;
         let w = hound::WavWriter::new(std::io::BufWriter::new(f), synth::wav_spec())?;
         Ok(Sink::File(w, part, dest))
     }
@@ -282,10 +282,8 @@ impl Sink {
 }
 
 fn main() -> Result<()> {
-    let argv: Vec<String> = std::env::args_os()
-        .skip(1)
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
+    let argv: Vec<String> =
+        std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     // bare launch with nothing piped in → the app
     if argv.is_empty() && !stdin_has_data() {
         return app::run();
@@ -327,7 +325,11 @@ fn main() -> Result<()> {
     let g2p = g2p::G2p::new()?;
     if g2p.lexicon_len() > 0 && std::io::stderr().is_terminal() {
         // a lexicon that silently isn't applied is the failure mode worth naming
-        eprintln!("{} pronunciation overrides from {}", g2p.lexicon_len(), g2p::lexicon_path().display());
+        eprintln!(
+            "{} pronunciation overrides from {}",
+            g2p.lexicon_len(),
+            g2p::lexicon_path().display()
+        );
     }
 
     // dump modes stay per-line: tests/corpus.txt is a line-per-utterance oracle
@@ -356,8 +358,10 @@ fn main() -> Result<()> {
     let text = if args.no_tidy || !tidy::looks_messy(&raw) {
         raw
     } else {
-        eprintln!("note: auto-tidied the input (--no-tidy to keep it verbatim); \
-                   --tsv offsets refer to the tidied text");
+        eprintln!(
+            "note: auto-tidied the input (--no-tidy to keep it verbatim); \
+             --tsv offsets refer to the tidied text"
+        );
         tidy::tidy(&raw)
     };
 
@@ -456,7 +460,11 @@ fn main() -> Result<()> {
             let _ = writeln!(
                 out,
                 "{:.3}\t{:.3}\t{}\t{}\t{}",
-                w.start, w.end, w.char_start, w.char_end, &text[w.char_start..w.char_end]
+                w.start,
+                w.end,
+                w.char_start,
+                w.char_end,
+                &text[w.char_start..w.char_end]
             );
         }
         std::fs::write(path, out).map_err(|e| anyhow::anyhow!("{path}: {e}"))?;

@@ -1,6 +1,6 @@
 //! Ctrl+F: find in the editor buffer and in the read-along view.
 
-use super::{PAD_Y, SearchBox};
+use super::{SearchBox, PAD_Y};
 use crate::MainWindow;
 use slint::{ModelRc, VecModel};
 use std::rc::Rc;
@@ -120,7 +120,7 @@ impl super::App {
 mod tests {
     use super::*;
 
-        #[test]
+    #[test]
     fn find_hits_case_insensitive_and_bounded() {
         assert_eq!(find_hits("The theory of Theft", "the"), vec![(0, 3), (4, 7), (14, 17)]);
         assert_eq!(find_hits("aaaa", "aa"), vec![(0, 2), (2, 4)], "non-overlapping");

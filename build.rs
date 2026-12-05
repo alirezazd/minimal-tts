@@ -14,7 +14,9 @@ fn patch_font() {
         (0..n)
             .map(|i| 12 + 16 * i)
             .find(|&off| &d[off..off + 4] == tag)
-            .map(|off| u32::from_be_bytes([d[off + 8], d[off + 9], d[off + 10], d[off + 11]]) as usize)
+            .map(|off| {
+                u32::from_be_bytes([d[off + 8], d[off + 9], d[off + 10], d[off + 11]]) as usize
+            })
             .unwrap_or_else(|| panic!("table {tag:?} not found"))
     };
     let hhea = table(b"hhea");
@@ -34,7 +36,8 @@ fn patch_font() {
     let na = ((na_raw + unit_per_px / 2) / unit_per_px * unit_per_px) as i16;
     let nd = -((target - na as i32) as i16);
 
-    let put16 = |d: &mut Vec<u8>, off: usize, v: i16| d[off..off + 2].copy_from_slice(&v.to_be_bytes());
+    let put16 =
+        |d: &mut Vec<u8>, off: usize, v: i16| d[off..off + 2].copy_from_slice(&v.to_be_bytes());
     put16(&mut d, hhea + 4, na);
     put16(&mut d, hhea + 6, nd);
     put16(&mut d, hhea + 8, 0); // lineGap

@@ -15,8 +15,7 @@ const MARKS: &str = ";:,.!?¡¿—…\"«»“”(){}[]";
 
 type InitFn = unsafe extern "C" fn(c_int, c_int, *const c_char, c_int) -> c_int;
 type SetVoiceFn = unsafe extern "C" fn(*const c_char) -> c_int;
-type TextToPhonemesFn =
-    unsafe extern "C" fn(*mut *const c_void, c_int, c_int) -> *const c_char;
+type TextToPhonemesFn = unsafe extern "C" fn(*mut *const c_void, c_int, c_int) -> *const c_char;
 
 pub struct Espeak {
     lib: &'static libloading::Library,
@@ -85,7 +84,8 @@ pub fn find_espeak_data() -> Option<PathBuf> {
 impl Espeak {
     pub fn new() -> Result<Self> {
         let lib_path = find_espeak_lib().context("no libespeak-ng found (vendor/ or system)")?;
-        let data_path = find_espeak_data().context("no espeak-ng-data found (vendor/ or system)")?;
+        let data_path =
+            find_espeak_data().context("no espeak-ng-data found (vendor/ or system)")?;
         let data_str = data_path.to_str().context("non-utf8 espeak data path")?;
         // espeak-ng has a small fixed internal buffer for this path; long
         // install paths silently fall back to a baked-in build path. It is
@@ -94,8 +94,10 @@ impl Espeak {
         if data_str.len() > max {
             bail!("espeak data path too long ({} chars): {data_str}", data_str.len());
         }
-        let lib = Box::leak(Box::new(unsafe { libloading::Library::new(&lib_path) }
-            .with_context(|| format!("dlopen {}", lib_path.display()))?));
+        let lib = Box::leak(Box::new(
+            unsafe { libloading::Library::new(&lib_path) }
+                .with_context(|| format!("dlopen {}", lib_path.display()))?,
+        ));
         unsafe {
             let init: libloading::Symbol<InitFn> = lib.get(b"espeak_Initialize")?;
             let data = CString::new(data_str)?;
@@ -120,8 +122,7 @@ impl Espeak {
         let mut ptr: *const c_void = cstr.as_ptr() as *const c_void;
         let mut parts: Vec<String> = Vec::new();
         unsafe {
-            let f: libloading::Symbol<TextToPhonemesFn> =
-                self.lib.get(b"espeak_TextToPhonemes")?;
+            let f: libloading::Symbol<TextToPhonemesFn> = self.lib.get(b"espeak_TextToPhonemes")?;
             while !ptr.is_null() {
                 let r = f(&mut ptr as *mut *const c_void, 1, mode);
                 if !r.is_null() {
@@ -360,7 +361,6 @@ fn respell<'a>(text: &'a str, lexicon: &HashMap<String, String>) -> Cow<'a, str>
     }
 }
 
-
 impl G2p {
     pub fn new() -> Result<Self> {
         let cfg: serde_json::Value = serde_json::from_str(include_str!("kokoro-config.json"))?;
@@ -432,16 +432,17 @@ mod lexicon_tests {
 
     #[test]
     fn respell_matches_whole_words_case_insensitively() {
-        let lex: HashMap<String, String> = [
-            ("kubectl", "koob cuttle"),
-            ("aws", "ay double you ess"),
-        ]
-        .iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
+        let lex: HashMap<String, String> =
+            [("kubectl", "koob cuttle"), ("aws", "ay double you ess")]
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
 
         // punctuation around a match is preserved, and case doesn't matter
-        assert_eq!(respell("Run kubectl, then AWS.", &lex), "Run koob cuttle, then ay double you ess.");
+        assert_eq!(
+            respell("Run kubectl, then AWS.", &lex),
+            "Run koob cuttle, then ay double you ess."
+        );
         // whole words only — no substring hits
         assert_eq!(respell("kubectlx and xkubectl", &lex), "kubectlx and xkubectl");
         // untouched text comes back byte-identical

@@ -10,8 +10,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 pub(crate) struct Export {
-    pub(crate) keys: Vec<Key>,                    // sentence order, for writing the WAV
-    pub(crate) key_set: HashSet<Key>,             // O(1) membership on the hot synth-result path
+    pub(crate) keys: Vec<Key>,        // sentence order, for writing the WAV
+    pub(crate) key_set: HashSet<Key>, // O(1) membership on the hot synth-result path
     pub(crate) done: HashMap<Key, Rc<SentAudio>>, // private collection, immune to LRU eviction
     pub(crate) path: std::path::PathBuf,
 }
@@ -141,7 +141,7 @@ impl super::App {
 mod tests {
     use super::*;
 
-        #[test]
+    #[test]
     fn timestamp_shape() {
         let t = timestamp();
         assert_eq!(t.len(), 19, "YYYY-MM-DD_HH-MM-SS");

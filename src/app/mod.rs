@@ -22,25 +22,25 @@ mod worker;
 
 use editor::{prepared_text, redo, sanitize};
 use export::Export;
-use layout::{build_doc, doc_first_word, make_blob, register_app_font, Doc, APP_FONT_FAMILY,
-             BLOB_STOPS, DROP_STOPS, PAD_X, PAD_Y};
+use layout::{
+    build_doc, doc_first_word, make_blob, register_app_font, Doc, APP_FONT_FAMILY, BLOB_STOPS,
+    DROP_STOPS, PAD_X, PAD_Y,
+};
 use worker::{spawn_worker, Key, Lru, Req, Resp, SentAudio};
 
 const MAX_CHARS: usize = 25_000;
 
-
 fn voice_label(id: &str, group: &str) -> String {
     let name = id.split_once('_').map_or(id, |(_, n)| n);
     let mut c = name.chars();
-    let cap: String = c.next().map(|f| f.to_uppercase().collect::<String>()).unwrap_or_default() + c.as_str();
+    let cap: String =
+        c.next().map(|f| f.to_uppercase().collect::<String>()).unwrap_or_default() + c.as_str();
     if group == "Custom" {
         cap
     } else {
         format!("{cap} · {group}")
     }
 }
-
-
 
 struct App {
     ui: slint::Weak<MainWindow>,
@@ -72,7 +72,7 @@ struct App {
     user_scroll_until: Instant,
     last_scroll_set: f32,
     energy: f32,
-    spin: f32, // spinner angle while synthesizing / exporting
+    spin: f32,    // spinner angle while synthesizing / exporting
     aur_mix: f32, // 0 = idle drift, 1 = full ink vortex; follows energy slowly
     aur_swirl: f32,
     aur_time: f32,
@@ -96,9 +96,6 @@ struct App {
     tick_n: u64,
 }
 
-
-
-
 fn text_hash(s: &str) -> u64 {
     let mut h: u64 = 5381;
     for b in s.bytes() {
@@ -106,8 +103,6 @@ fn text_hash(s: &str) -> u64 {
     }
     h
 }
-
-
 
 fn config_path() -> std::path::PathBuf {
     crate::synth::config_dir().join("state.json")
@@ -165,10 +160,8 @@ impl App {
     }
 
     fn play_from(&mut self, ui: &MainWindow, sent: u32, word: Option<u32>) {
-        let Some((n_sentences, first_word)) = self
-            .doc
-            .as_ref()
-            .map(|d| (d.sentences.len(), doc_first_word(d, sent)))
+        let Some((n_sentences, first_word)) =
+            self.doc.as_ref().map(|d| (d.sentences.len(), doc_first_word(d, sent)))
         else {
             return;
         };
@@ -191,9 +184,11 @@ impl App {
                 .map(|t| (t.start - 0.02).max(0.0))
                 .unwrap_or(0.0)
                 .min((dur - 0.05).max(0.0));
-            self.epoch = self
-                .engine
-                .play_now(self.segment(sent, &entry, (offset_secs * SAMPLE_RATE as f32) as usize));
+            self.epoch = self.engine.play_now(self.segment(
+                sent,
+                &entry,
+                (offset_secs * SAMPLE_RATE as f32) as usize,
+            ));
             // honor a pause the user issued while this sentence was still loading
             self.engine.set_paused(self.want_pause);
             self.live.clear();
@@ -222,7 +217,9 @@ impl App {
             return;
         }
         if trimmed.len() > MAX_CHARS {
-            ui.set_status(format!("Text is {} characters — the limit is {MAX_CHARS}.", trimmed.len()).into());
+            ui.set_status(
+                format!("Text is {} characters — the limit is {MAX_CHARS}.", trimmed.len()).into(),
+            );
             return;
         }
         let width = ui.get_reader_width() - 2.0 * PAD_X;
@@ -440,8 +437,7 @@ impl App {
                         self.mark_sentence(&ui, sent as i32);
                         self.live.retain(|&s, _| s >= sent);
                         if sent > 0 {
-                            self.resume_hash =
-                                text_hash(ui.get_editor_text().to_string().trim());
+                            self.resume_hash = text_hash(ui.get_editor_text().to_string().trim());
                             self.resume_idx = sent;
                             self.save_due = Some(now + Duration::from_secs(1));
                         }
@@ -470,8 +466,8 @@ impl App {
                         let a = pos.saturating_sub(512).min(s.len());
                         let b = (pos + 512).min(s.len());
                         if b > a {
-                            let rms =
-                                (s[a..b].iter().map(|v| v * v).sum::<f32>() / (b - a) as f32).sqrt();
+                            let rms = (s[a..b].iter().map(|v| v * v).sum::<f32>() / (b - a) as f32)
+                                .sqrt();
                             rms_target = (rms * 8.0).min(1.0);
                         }
                     }
@@ -489,7 +485,8 @@ impl App {
                     self.was_playing = true;
                 }
                 None => {
-                    let last = self.doc.as_ref().map_or(0, |d| d.sentences.len().saturating_sub(1) as u32);
+                    let last =
+                        self.doc.as_ref().map_or(0, |d| d.sentences.len().saturating_sub(1) as u32);
                     if self.was_playing && self.pending.is_none() {
                         if self.cur_sent >= last {
                             self.resume_hash = 0; // finished — next read starts fresh
@@ -537,10 +534,18 @@ impl App {
                 let breathe = 0.05 + 0.10 * (0.5 + 0.5 * (t * 0.35 * TAU + phi).sin());
                 p[i] = (idle_x + (sx - idle_x) * m, idle_y + (sy - idle_y) * m, 1.0 + m * breathe);
             }
-            ui.set_b1x(p[0].0); ui.set_b1y(p[0].1); ui.set_b1s(p[0].2);
-            ui.set_b2x(p[1].0); ui.set_b2y(p[1].1); ui.set_b2s(p[1].2);
-            ui.set_b3x(p[2].0); ui.set_b3y(p[2].1); ui.set_b3s(p[2].2);
-            ui.set_b4x(p[3].0); ui.set_b4y(p[3].1); ui.set_b4s(p[3].2);
+            ui.set_b1x(p[0].0);
+            ui.set_b1y(p[0].1);
+            ui.set_b1s(p[0].2);
+            ui.set_b2x(p[1].0);
+            ui.set_b2y(p[1].1);
+            ui.set_b2s(p[1].2);
+            ui.set_b3x(p[2].0);
+            ui.set_b3y(p[2].1);
+            ui.set_b3s(p[2].2);
+            ui.set_b4x(p[3].0);
+            ui.set_b4y(p[3].1);
+            ui.set_b4s(p[3].2);
             ui.set_energy(self.energy);
         }
 
@@ -551,7 +556,13 @@ impl App {
                 self.hl = (t.0, t.1, t.2, t.3, (o + 0.15).min(1.0));
             } else {
                 let k = (14.0 * dt).min(1.0);
-                self.hl = (x + (t.0 - x) * k, y + (t.1 - y) * k, w + (t.2 - w) * k, h + (t.3 - h) * k, (o + 0.15).min(1.0));
+                self.hl = (
+                    x + (t.0 - x) * k,
+                    y + (t.1 - y) * k,
+                    w + (t.2 - w) * k,
+                    h + (t.3 - h) * k,
+                    (o + 0.15).min(1.0),
+                );
             }
             ui.set_hl_x(self.hl.0);
             ui.set_hl_y(self.hl.1);
@@ -733,9 +744,7 @@ impl App {
         self.want_pause = false;
         self.play_from(ui, target, None);
     }
-
 }
-
 
 // ---------------------------------------------------------------- entry
 

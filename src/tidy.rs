@@ -54,8 +54,7 @@ pub fn looks_messy(text: &str) -> bool {
             (Regex::new(r"[a-z,;] ?\n(?!\n)[a-z]").unwrap(), 5),
         ]
     });
-    pats.iter()
-        .any(|(re, min)| re.find_iter(text).filter(|m| m.is_ok()).count() >= *min)
+    pats.iter().any(|(re, min)| re.find_iter(text).filter(|m| m.is_ok()).count() >= *min)
 }
 
 #[cfg(test)]
