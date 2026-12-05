@@ -63,12 +63,16 @@ try {
     Write-Host "built: $zip"
 
     # the installer, from the same folder; the icon is the one build.rs
-    # rendered into the exe
+    # rendered into the exe. Cargo 1.98 keeps build script output in
+    # build\minimal-tts-<hash>\out and cargo 1.100 in
+    # build\minimal-tts\<hash>\out, so look in both.
     $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
     if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
     if (-not (Test-Path $iscc)) { throw 'Inno Setup 6 (ISCC.exe) not found' }
-    $ico = Get-ChildItem target\release\build\minimal-tts-*\out\minimal-tts.ico |
+    $ico = Get-ChildItem target\release\build\minimal-tts-*\out\minimal-tts.ico,
+        target\release\build\minimal-tts\*\out\minimal-tts.ico -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime | Select-Object -Last 1
+    if (-not $ico) { throw 'minimal-tts.ico not found under target\release\build' }
     & $iscc /Q "/DAppVersion=$($version.TrimStart('v'))" "/DSourceDir=$pkg" "/DIconFile=$($ico.FullName)" `
         "/DOutputDir=$dist" "/DOutputName=$name-setup" scripts\minimal-tts.iss
     if ($LASTEXITCODE) { throw 'ISCC failed' }
