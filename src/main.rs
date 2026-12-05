@@ -49,7 +49,7 @@ Examples
   xclip -o | minimal-tts -o - | ffmpeg -i - clip.opus
 ";
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Args {
     input: Option<String>, // positional: path, "-", or literal text
     out: Option<String>,
@@ -517,5 +517,86 @@ fn read_along(
         eprint!("{} ", &chunk[w.char_start..w.char_end]);
         let _ = std::io::stderr().flush();
         st.word += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(v: &[&str]) -> Result<Args> {
+        parse_args(v.iter().map(|s| s.to_string()).collect())
+    }
+
+    #[test]
+    fn flags_and_the_positional_parse_in_any_order() {
+        let a = args(&["--out", "x.wav", "article.txt", "--voice", "bf_emma", "--speed", "1.25"])
+            .unwrap();
+        assert_eq!(a.out.as_deref(), Some("x.wav"));
+        assert_eq!(a.input.as_deref(), Some("article.txt"));
+        assert_eq!(a.voice.as_deref(), Some("bf_emma"));
+        assert_eq!(a.speed, Some(1.25));
+        let b = args(&["--no-tidy", "--phonemes", "--tokens", "--play", "-", "--tsv", "t.tsv"])
+            .unwrap();
+        assert!(b.no_tidy && b.phonemes && b.tokens && b.play);
+        assert_eq!(b.input.as_deref(), Some("-"));
+        assert_eq!(b.tsv.as_deref(), Some("t.tsv"));
+        assert_eq!(args(&["-o", "-"]).unwrap().out.as_deref(), Some("-"));
+    }
+
+    #[test]
+    fn a_flag_never_takes_another_flag_as_its_value() {
+        let e = args(&["--out", "--voice", "am_adam"]).unwrap_err().to_string();
+        assert!(e.contains("--out needs a value"), "{e}");
+        assert!(args(&["--voice"]).is_err());
+    }
+
+    #[test]
+    fn double_dash_ends_options() {
+        let a = args(&["--", "-reads like a flag"]).unwrap();
+        assert_eq!(a.input.as_deref(), Some("-reads like a flag"));
+    }
+
+    #[test]
+    fn bad_arguments_are_errors() {
+        for bad in [
+            &["--bogus"][..],
+            &["one", "two"],
+            &["--speed", "fast"],
+            &["--speed", "0.4"],
+            &["--speed", "2.01"],
+            &["--speed", "NaN"],
+            &["--speed", "inf"],
+        ] {
+            assert!(args(bad).is_err(), "{bad:?} should be rejected");
+        }
+        assert!(args(&["--speed", "0.5"]).is_ok() && args(&["--speed", "2"]).is_ok());
+    }
+
+    #[test]
+    fn input_text_is_normalized() {
+        assert_eq!(normalize("\u{feff}Hi\r\nthere\rnow".into()), "Hi\nthere\nnow");
+        assert_eq!(normalize("plain".into()), "plain");
+    }
+
+    #[test]
+    fn path_like_arguments_must_exist() {
+        for missing in ["no/such/dir.txt", "missing.md", "notes.txt"] {
+            let e = resolve_input(Some(missing)).unwrap_err().to_string();
+            assert!(e.contains("no such file"), "{missing}: {e}");
+        }
+        assert_eq!(resolve_input(Some("Just say this.")).unwrap(), "Just say this.");
+        let f = std::env::temp_dir().join(format!("mtts-input-{}.txt", std::process::id()));
+        std::fs::write(&f, "\u{feff}From a file.\r\n").unwrap();
+        assert_eq!(resolve_input(Some(f.to_str().unwrap())).unwrap(), "From a file.\n");
+        let _ = std::fs::remove_file(&f);
+    }
+
+    #[test]
+    fn oversized_or_binary_input_is_refused() {
+        let e = read_capped(std::io::repeat(b'a'), "stdin").unwrap_err().to_string();
+        assert!(e.contains("larger than 2 MB"), "{e}");
+        let e = read_capped(&[0xff, 0xfe, 0x00][..], "blob").unwrap_err().to_string();
+        assert!(e.contains("not UTF-8"), "{e}");
     }
 }

@@ -74,4 +74,28 @@ mod tests {
         assert!(!cleaned.contains("graph\nnodes"), "mid-sentence breaks should be joined");
         assert!(cleaned.contains("graph nodes"), "joined with a space");
     }
+
+    #[test]
+    fn each_cleanup_rule() {
+        use crate::tidy::tidy;
+        assert_eq!(tidy("en-\ngines run"), "engines run", "hyphen at a wrapped line end");
+        assert_eq!(tidy("en- gines run"), "engines run", "mid-line split");
+        assert_eq!(tidy("two- or three-day"), "two- or three-day", "suspended hyphen kept");
+        assert_eq!(tidy("as shown [1, 2] and in [3–5]."), "as shown and in.", "citations");
+        assert_eq!(tidy("IV. M ETHODOLOGY"), "IV. METHODOLOGY", "small-caps heading");
+        assert_eq!(
+            tidy("first line\nsame paragraph\n\nnext one"),
+            "first line same paragraph\n\nnext one",
+            "hard wraps join, paragraph breaks stay"
+        );
+        assert_eq!(tidy("  spaced   out  "), "spaced out");
+    }
+
+    #[test]
+    fn clean_text_is_left_alone() {
+        let prose = "This reads fine.\nSo does this line.\nAnd a third [note].";
+        assert!(!crate::tidy::looks_messy(prose));
+        assert_eq!(crate::tidy::tidy_if_messy(prose), None);
+        assert_eq!(crate::tidy::tidy_if_messy(""), None);
+    }
 }

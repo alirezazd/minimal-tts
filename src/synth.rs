@@ -649,4 +649,197 @@ mod tests {
 
     // A word wider than the reader column wraps across lines; its highlight box
     // must stay on the first line (not span the full width on the wrong row).
+
+    /// What every caller relies on. Ranges come in order without overlap, sit
+    /// on char boundaries, are trimmed, fit the 1200-byte cap the markdown
+    /// masker depends on, and leave out nothing but whitespace.
+    fn check_ranges(text: &str) {
+        let mut covered = vec![false; text.len()];
+        let mut prev_end = 0;
+        for (a, b) in sentence_ranges(text) {
+            assert!(a < b && b <= text.len() && a >= prev_end, "bad range {a}..{b}");
+            assert!(text.is_char_boundary(a) && text.is_char_boundary(b));
+            assert_eq!(text[a..b].trim(), &text[a..b], "range {a}..{b} is not trimmed");
+            assert!(b - a <= 1200, "range {a}..{b} is {} bytes", b - a);
+            covered[a..b].fill(true);
+            prev_end = b;
+        }
+        for (i, c) in text.char_indices() {
+            assert!(c.is_whitespace() || covered[i], "{c:?} at byte {i} was dropped");
+        }
+    }
+
+    #[test]
+    fn sentence_ranges_keep_every_word_in_bounded_trimmed_pieces() {
+        check_ranges("");
+        check_ranges("  \n\t ");
+        check_ranges("Hello, world! How are you today? Fine.");
+        check_ranges("  Leading space.\n\nTwo paragraphs.\r\nWindows line end.  ");
+        check_ranges(&"word ".repeat(700)); // a 3.5 KB run-on with spaces
+        check_ranges(&"x".repeat(2500)); // and one without any
+        check_ranges(&"naïve café, déjà vu — again. ".repeat(80));
+    }
+
+    #[test]
+    fn sentence_ranges_break_at_every_line() {
+        // the markdown masker finds line-start markers at the start of a range
+        let text = "# Title\n- one\n- two\nPlain text.";
+        let got: Vec<&str> = sentence_ranges(text).iter().map(|&(a, b)| &text[a..b]).collect();
+        assert_eq!(got, ["# Title", "- one", "- two", "Plain text."]);
+    }
+
+    #[test]
+    fn split_phonemes_batches_whole_words_under_the_limit() {
+        assert!(split_phonemes("").is_empty());
+        assert_eq!(split_phonemes("  a   b "), ["a b"]);
+        // several context windows' worth of short multibyte words
+        let words: Vec<String> = (0..400).map(|i| format!("ðə{i}ˈ")).collect();
+        let batches = split_phonemes(&words.join(" "));
+        assert!(batches.len() > 1);
+        for b in &batches {
+            assert!(b.chars().count() <= MAX_PHONEME_LENGTH, "{} chars", b.chars().count());
+        }
+        let rejoined: Vec<&str> = batches.iter().flat_map(|b| b.split(' ')).collect();
+        assert_eq!(rejoined, words, "a word was lost, split or reordered");
+    }
+
+    #[test]
+    fn walk_timestamps_follows_kokoro_frame_counting() {
+        // dur[0] is the BOS pad, then one entry per phoneme char, spaces included
+        let dur = [4.0, 2.0, 2.0, 1.0, 3.0, 3.0, 0.0];
+        let words = walk_timestamps("ab cd", &dur, 1.0);
+        let got: Vec<(&str, f32, f32)> =
+            words.iter().map(|w| (w.phonemes.as_str(), w.start, w.end)).collect();
+        let want = [("ab", 1.025, 1.1375), ("cd", 1.1375, 1.3)];
+        assert_eq!(got.len(), want.len());
+        for ((p, s, e), (wp, ws, we)) in got.into_iter().zip(want) {
+            assert_eq!(p, wp);
+            assert!((s - ws).abs() < 1e-5 && (e - we).abs() < 1e-5, "{p}: {s}..{e}");
+        }
+        assert!(walk_timestamps("ab", &[1.0, 1.0], 0.0).is_empty(), "too few durations");
+    }
+
+    #[test]
+    fn levenshtein_counts_char_edits() {
+        assert_eq!(levenshtein("", "abc"), 3);
+        assert_eq!(levenshtein("kitten", "sitting"), 3);
+        assert_eq!(levenshtein("sitting", "kitten"), 3);
+        assert_eq!(levenshtein("café", "cafe"), 1, "chars, not bytes");
+        assert_eq!(levenshtein("same", "same"), 0);
+    }
+
+    #[test]
+    fn typos_suggest_the_nearest_voice() {
+        assert_eq!(nearest_voice("am_micheal"), Some("am_michael"));
+        assert_eq!(nearest_voice("bf_ema"), Some("bf_emma"));
+        assert_eq!(nearest_voice("zzzzzzzzzzzz"), None);
+    }
+
+    #[test]
+    fn voice_table_is_consistent() {
+        let ids: Vec<&str> = voice_ids().collect();
+        let unique: std::collections::HashSet<&&str> = ids.iter().collect();
+        assert_eq!(unique.len(), ids.len(), "duplicate voice id");
+        assert!(ids.contains(&DEFAULT_VOICE));
+        for (name, recipe) in CUSTOM_VOICES {
+            assert!(ids.contains(name), "custom voice {name} is not in the picker");
+            let total: f32 = recipe.iter().map(|(_, w)| w).sum();
+            assert!((total - 1.0).abs() < 1e-6, "{name}'s weights sum to {total}");
+            for (base, _) in recipe.iter() {
+                let preset = ids.contains(base) && !CUSTOM_VOICES.iter().any(|(n, _)| n == base);
+                assert!(preset, "{name} blends {base}, which is not a preset voice");
+            }
+        }
+    }
+
+    #[test]
+    fn female_voices_keep_their_sibilance() {
+        if std::env::var_os("MTTS_LOWPASS").is_some() {
+            return; // overridden by the environment
+        }
+        assert_eq!(lowpass_hz("af_heart"), LOWPASS_HZ_FEMALE);
+        assert_eq!(lowpass_hz("bf_emma"), LOWPASS_HZ_FEMALE);
+        assert_eq!(lowpass_hz("am_michael"), LOWPASS_HZ);
+        assert_eq!(lowpass_hz("chad"), LOWPASS_HZ);
+    }
+
+    #[test]
+    fn low_pass_keeps_speech_and_cuts_hiss() {
+        let sr = SAMPLE_RATE as f32;
+        let tone = |hz: f32| -> Vec<f32> {
+            (0..4800).map(|i| (2.0 * std::f32::consts::PI * hz * i as f32 / sr).sin()).collect()
+        };
+        // peak after the filter settles (the first 100 ms are its transient)
+        let peak = |mut s: Vec<f32>, fc: f32| -> f32 {
+            low_pass(&mut s, sr, fc);
+            s[2400..].iter().fold(0f32, |m, v| m.max(v.abs()))
+        };
+        assert!(peak(tone(500.0), LOWPASS_HZ) > 0.95, "speech band attenuated");
+        assert!(peak(tone(11_500.0), LOWPASS_HZ) < 0.05, "hiss above the cutoff survived");
+        assert!(peak(tone(11_500.0), 0.0) > 0.95, "0 Hz must disable the filter");
+        assert!(peak(tone(11_500.0), sr / 2.0) > 0.95, "Nyquist must disable the filter");
+    }
+
+    #[test]
+    fn pcm16_is_unity_gain_and_clamps() {
+        assert_eq!(pcm16(0.0), 0);
+        assert_eq!(pcm16(0.5), 16383);
+        assert_eq!(pcm16(1.0), i16::MAX);
+        assert_eq!(pcm16(-1.0), -i16::MAX);
+        assert_eq!(pcm16(7.0), i16::MAX);
+        assert_eq!(pcm16(-7.0), -i16::MAX);
+        assert_eq!(pcm16(f32::NAN), 0);
+        let spec = wav_spec();
+        assert_eq!((spec.channels, spec.sample_rate, spec.bits_per_sample), (1, SAMPLE_RATE, 16));
+    }
+
+    /// A version 1 .npy file, header padded to 64 bytes as numpy writes it.
+    fn npy(header: &str, data: &[f32]) -> Vec<u8> {
+        let mut h = header.to_string();
+        while !(10 + h.len() + 1).is_multiple_of(64) {
+            h.push(' ');
+        }
+        h.push('\n');
+        let mut buf = b"\x93NUMPY\x01\x00".to_vec();
+        buf.extend_from_slice(&(h.len() as u16).to_le_bytes());
+        buf.extend_from_slice(h.as_bytes());
+        data.iter().for_each(|v| buf.extend_from_slice(&v.to_le_bytes()));
+        buf
+    }
+
+    #[test]
+    fn npy_reads_little_endian_f32_and_nothing_else() {
+        let ok =
+            npy("{'descr': '<f4', 'fortran_order': False, 'shape': (3,), }", &[1.5, -2.0, 0.25]);
+        assert_eq!(parse_npy_f32(&ok).unwrap(), [1.5, -2.0, 0.25]);
+        let f8 = npy("{'descr': '<f8', 'fortran_order': False, 'shape': (1,), }", &[0.0, 0.0]);
+        assert!(parse_npy_f32(&f8).is_err(), "f64 must not be misread as f32");
+        let fortran = npy("{'descr': '<f4', 'fortran_order': True, 'shape': (1,), }", &[0.0]);
+        assert!(parse_npy_f32(&fortran).is_err());
+        assert!(parse_npy_f32(b"PK\x03\x04 not numpy").is_err());
+    }
+
+    #[test]
+    fn voices_load_from_an_npz_archive() {
+        use std::io::Write;
+        let d = tmpdir("voices");
+        let write = |name: &str, entries: &[(&str, usize)]| -> PathBuf {
+            let path = d.join(name);
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            for &(voice, n) in entries {
+                zip.start_file(format!("{voice}.npy"), zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                let header =
+                    format!("{{'descr': '<f4', 'fortran_order': False, 'shape': ({n},), }}");
+                zip.write_all(&npy(&header, &vec![0.5; n])).unwrap();
+            }
+            zip.finish().unwrap();
+            path
+        };
+        let voices = load_voices(&write("ok.bin", &[("af_one", 512), ("am_two", 256)])).unwrap();
+        assert_eq!((voices["af_one"].len(), voices["am_two"].len()), (512, 256));
+        let e = load_voices(&write("bad.bin", &[("af_odd", 300)])).unwrap_err();
+        assert!(e.to_string().contains("unexpected size"), "{e}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

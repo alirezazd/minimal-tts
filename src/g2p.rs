@@ -303,8 +303,11 @@ pub fn lexicon_path() -> PathBuf {
 }
 
 fn load_lexicon() -> HashMap<String, String> {
+    std::fs::read_to_string(lexicon_path()).map(|t| parse_lexicon(&t)).unwrap_or_default()
+}
+
+fn parse_lexicon(text: &str) -> HashMap<String, String> {
     let mut map = HashMap::new();
-    let Ok(text) = std::fs::read_to_string(lexicon_path()) else { return map };
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -450,8 +453,55 @@ mod lexicon_tests {
         );
         // whole words only — no substring hits
         assert_eq!(respell("kubectlx and xkubectl", &lex), "kubectlx and xkubectl");
+        // contractions and accented letters are part of the word
+        let more = parse_lexicon("don't\tdo not\ncafé\tka fay\n");
+        assert_eq!(respell("Don't stop.", &more), "do not stop.");
+        assert_eq!(respell("Le café, noir", &more), "Le ka fay, noir");
         // untouched text comes back byte-identical
         assert_eq!(respell("nothing to see here", &lex), "nothing to see here");
         assert_eq!(respell("naïve café — dash", &lex), "naïve café — dash");
+    }
+
+    #[test]
+    fn lexicon_file_format() {
+        let lex = parse_lexicon(
+            "# a comment\n\nKubectl\tkoob cuttle\r\nnginx  engine x\n  sql \t sequel \nlonely\nbad\t\n",
+        );
+        assert_eq!(lex.len(), 3, "{lex:?}");
+        assert_eq!(lex["kubectl"], "koob cuttle", "keys are lowercased, CRLF is fine");
+        assert_eq!(lex["nginx"], "engine x", "two spaces also separate");
+        assert_eq!(lex["sql"], "sequel", "whitespace around both sides is trimmed");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn espeak_output_is_postprocessed_like_phonemizer() {
+        // '_' separates phones and ' ' separates words; phones are joined up
+        assert_eq!(postprocess_line("h_ə_l_ˈoʊ w_ˈɜː_l_d"), "həlˈoʊ wˈɜːld ");
+        assert_eq!(postprocess_line("h_ə_l_ˈoʊ_ w_ˈɜː_l_d_"), "həlˈoʊ wˈɜːld ");
+        assert_eq!(postprocess_line("a__b"), "ab ");
+        assert_eq!(postprocess_line("   "), "");
+    }
+
+    #[test]
+    fn punctuation_is_split_out_and_put_back() {
+        let (chunks, marks) = preserve("Hello, world!");
+        assert_eq!(chunks, ["Hello", "world"]);
+        let got: Vec<(&str, char)> = marks.iter().map(|m| (m.text.as_str(), m.position)).collect();
+        assert_eq!(got, [(", ", 'I'), ("!", 'E')]);
+        let restored = restore(vec!["həlˈoʊ ".into(), "wˈɜːld ".into()], marks).concat();
+        assert_eq!(restored, "həlˈoʊ, wˈɜːld! ");
+
+        let (chunks, marks) = preserve("…!");
+        assert!(chunks.is_empty());
+        assert_eq!((marks.len(), marks[0].position), (1, 'A'), "marks only");
+        assert_eq!(restore(chunks, marks), ["…!"]);
+
+        let (chunks, marks) = preserve("no marks here");
+        assert_eq!((chunks, marks.len()), (vec!["no marks here".to_string()], 0));
     }
 }
