@@ -1,18 +1,73 @@
 name: Release
 
-# Tag a commit and the AppImage and the Windows installer + zip build and publish themselves:
-#   git tag v0.1.0 && git push origin v0.1.0
-# Run it by hand (Actions tab) to build both without publishing anything.
+# Builds the AppImage and the Windows installer + zip, and publishes them once
+# CI passes on the same commit. Bump the version in Cargo.toml on master, then
+# release one of two ways.
+#   - Actions > Release > Run workflow on master with "publish" ticked. It tags
+#     that commit v<version> and refuses a version that is already tagged.
+#   - Or push the tag yourself, which has to match Cargo.toml:
+#       git tag v0.1.5 && git push origin v0.1.5
+# Run it without "publish" to build both as workflow artifacts and publish nothing.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Tag v<Cargo.toml version> on this commit and publish it
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  version:
+    # Settles the version before anything is built, so a mismatched tag or a
+    # version released already fails in seconds, not after the builds.
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      name: ${{ steps.check.outputs.name }}
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: check
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          tag="v$version"
+          publish=false
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            if [ "$GITHUB_REF_NAME" != "$tag" ]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml, which says $version"
+              exit 1
+            fi
+            publish=true
+          elif [ "$PUBLISH" = true ]; then
+            if [ "$GITHUB_REF" != refs/heads/master ]; then
+              echo "::error::publish from master only, not $GITHUB_REF"
+              exit 1
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+              echo "::error::$tag exists already. Bump the version in Cargo.toml to release again."
+              exit 1
+            fi
+            publish=true
+          fi
+          if [ "$publish" = true ]; then name=$tag; else name=dev; fi
+          echo "Cargo.toml says $version. Publish $publish, packages named $name."
+          { echo "tag=$tag"; echo "publish=$publish"; echo "name=$name"; } >> "$GITHUB_OUTPUT"
+
+  ci:
+    # The same checks a pull request gets. They run beside the builds, and
+    # publish waits for both.
+    uses: ./.github/workflows/ci.yml
+
   appimage:
+    needs: version
     # The prebuilt ONNX Runtime that `ort` downloads references __isoc23_*
     # symbols, which only exist in glibc 2.38+. That sets the floor, not the
     # runner: on 22.04 (glibc 2.35) the link fails outright, and no older
@@ -95,7 +150,7 @@ jobs:
 
       - name: Build AppImage
         env:
-          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+          VERSION: ${{ needs.version.outputs.name }}
         run: ./scripts/build-appimage.sh
 
       - name: Verify the bundle is self-contained
@@ -126,6 +181,7 @@ jobs:
           retention-days: 7
 
   windows:
+    needs: version
     runs-on: windows-latest
     defaults:
       run:
@@ -161,7 +217,7 @@ jobs:
 
       - name: Build installer and zip
         env:
-          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+          VERSION: ${{ needs.version.outputs.name }}
         run: ./scripts/build-windows.ps1
 
       - name: Verify both are self-contained
@@ -215,9 +271,11 @@ jobs:
   publish:
     # One job publishes both, so a release never ends up half-populated and
     # two jobs never race to create it.
-    if: github.ref_type == 'tag'
-    needs: [appimage, windows]
+    if: needs.version.outputs.publish == 'true'
+    needs: [version, ci, appimage, windows]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -228,7 +286,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
           # The .zsync must ship alongside the AppImage — Gear Lever and
           # AppImageUpdate resolve it from the release assets to self-update.
@@ -237,8 +295,12 @@ jobs:
           # would make any re-run or moved tag fail at the very last step.
           # Create it only when missing, then upload with --clobber so a rebuild
           # replaces the assets instead of colliding with them.
+          #
+          # --target only matters for a release started from the Actions tab,
+          # where the tag doesn't exist yet. It is made on the commit this run
+          # built and tested. A pushed tag already points there.
           gh release view "$TAG" >/dev/null 2>&1 \
-            || gh release create "$TAG" --title "$TAG" --generate-notes
+            || gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
           gh release upload "$TAG" \
             dist/Minimal_TTS-*-x86_64.AppImage \
             dist/Minimal_TTS-*-x86_64.AppImage.zsync \
