@@ -213,7 +213,7 @@ fn parse_npy_f32(buf: &[u8]) -> Result<Vec<f32>> {
         bail!("unsupported npy layout (v{major}): {header}");
     }
     let data = &buf[data_off + header_len..];
-    Ok(data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+    Ok(data.as_chunks::<4>().0.iter().map(|&c| f32::from_le_bytes(c)).collect())
 }
 
 fn load_voices(path: &Path) -> Result<HashMap<String, Vec<f32>>> {
@@ -555,18 +555,12 @@ impl Synthesizer {
                 (false, Some(prev)) => prev.end = pw.end,
                 (false, None) => merged.push(pw), // leading mark: keep, may merge forward
                 (true, _) => {
-                    if let Some(prev) = merged.last() {
-                        if !prev.phonemes.chars().any(|c| c.is_alphanumeric()) {
-                            let head = merged.pop().unwrap();
-                            merged.push(PhonemeWord {
-                                phonemes: pw.phonemes,
-                                start: head.start,
-                                end: pw.end,
-                            });
-                            continue;
-                        }
+                    let mark =
+                        |p: &mut PhonemeWord| !p.phonemes.chars().any(|c| c.is_alphanumeric());
+                    match merged.pop_if(mark) {
+                        Some(head) => merged.push(PhonemeWord { start: head.start, ..pw }),
+                        None => merged.push(pw),
                     }
-                    merged.push(pw);
                 }
             }
         }

@@ -64,7 +64,7 @@ fn patch_font() {
     println!("cargo:rerun-if-changed=assets/LiberationSans-Regular.ttf");
 }
 
-fn replace_all(d: &mut Vec<u8>, from: &[u8], to: &[u8]) {
+fn replace_all(d: &mut [u8], from: &[u8], to: &[u8]) {
     assert_eq!(from.len(), to.len());
     let mut i = 0;
     while i + from.len() <= d.len() {

@@ -172,7 +172,7 @@ pub(crate) fn build_doc(raw: &str, logical_width: f32, scale: f32) -> Doc {
         });
     }
     // drop unreached trailing sentences (defensive) and extend tint bands
-    while infos.last().map_or(false, |s| s.n_words == 0) {
+    while infos.last().is_some_and(|s| s.n_words == 0) {
         infos.pop();
     }
     for i in 0..ui_words.len().saturating_sub(1) {
@@ -219,9 +219,9 @@ pub(crate) fn make_blob(rgb: (u8, u8, u8), core_alpha: f32, stops: &[(f32, f32)]
     let win = 60usize; // ±0.044 in r units, 3 box passes ≈ gaussian
     for _ in 0..3 {
         let src = lut.clone();
-        for i in 0..LUT_N {
+        for (i, v) in lut.iter_mut().enumerate() {
             let (a, b) = (i.saturating_sub(win), (i + win).min(LUT_N - 1));
-            lut[i] = src[a..=b].iter().sum::<f32>() / (b - a + 1) as f32;
+            *v = src[a..=b].iter().sum::<f32>() / (b - a + 1) as f32;
         }
     }
     let falloff = |r: f32| -> f32 {

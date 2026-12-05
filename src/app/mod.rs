@@ -381,12 +381,12 @@ impl App {
                     // hard synth failure: abort an export needing this key, and drop
                     // the reader to edit mode only if it was waiting on this sentence
                     // (export requests carry sent = u32::MAX, so they never match)
-                    if self.export.as_ref().map_or(false, |x| x.key_set.contains(&resp.key)) {
+                    if self.export.as_ref().is_some_and(|x| x.key_set.contains(&resp.key)) {
                         self.export = None;
                         ui.set_status(format!("Export failed: {e}").into());
                         self.status_until = Some(Instant::now() + Duration::from_secs(8));
                     }
-                    if self.reading && self.pending.map_or(false, |(s, _)| s == resp.sent) {
+                    if self.reading && self.pending.is_some_and(|(s, _)| s == resp.sent) {
                         ui.set_status(e.into());
                         self.enter_edit(&ui);
                     }
@@ -479,7 +479,7 @@ impl App {
                     }
                     let k_e = if rms_target > self.energy { 0.06 } else { 0.010 } * (dt / 0.016);
                     self.energy += (rms_target - self.energy) * k_e.min(1.0);
-                    if self.tick_n % 10 == 0 {
+                    if self.tick_n.is_multiple_of(10) {
                         self.update_progress(&ui, t as f32);
                     }
                     self.was_playing = true;
@@ -521,7 +521,7 @@ impl App {
         let k_m = if self.energy > self.aur_mix { 0.030 } else { 0.005 } * (dt / 0.016);
         self.aur_mix += (self.energy - self.aur_mix) * k_m.min(1.0);
         self.aur_swirl += dt * TAU * (0.02 + 0.11 * self.aur_mix);
-        if self.reading || self.tick_n % 2 == 0 {
+        if self.reading || self.tick_n.is_multiple_of(2) {
             let (t, m) = (self.aur_time, self.aur_mix);
             let mut p = [(0.0f32, 0.0f32, 1.0f32); 4];
             for (i, b) in BLOBS.iter().enumerate() {
@@ -604,18 +604,18 @@ impl App {
             }
         }
 
-        if self.banner_until.map_or(false, |t| now >= t) {
+        if self.banner_until.is_some_and(|t| now >= t) {
             self.banner_until = None;
             ui.set_tidy_banner(false);
         }
-        if self.status_until.map_or(false, |t| now >= t) {
+        if self.status_until.is_some_and(|t| now >= t) {
             self.status_until = None;
             ui.set_status("".into());
         }
         self.pump_export();
         // ~10 Hz is plenty for the resolved-sentence sweep; a no-op unless an
         // export is actually running
-        if self.tick_n % 6 == 0 {
+        if self.tick_n.is_multiple_of(6) {
             self.poll_export(&ui);
         }
 
@@ -641,14 +641,14 @@ impl App {
                 self.refresh_ahead();
             }
         }
-        if self.tick_n % 120 == 0 {
+        if self.tick_n.is_multiple_of(120) {
             let text = ui.get_editor_text().to_string();
             if text != self.last_saved_text {
                 self.last_saved_text = text;
                 self.save_due = Some(now);
             }
         }
-        if self.save_due.map_or(false, |d| now >= d) {
+        if self.save_due.is_some_and(|d| now >= d) {
             self.save_due = None;
             self.save_state(&ui);
         }
