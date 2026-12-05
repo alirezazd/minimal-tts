@@ -164,8 +164,13 @@ pub fn models_dir() -> PathBuf {
 }
 
 /// Our config directory (state.json, lexicon.tsv): `$XDG_CONFIG_HOME` or
-/// `~/.config` on Linux, `%APPDATA%` on Windows.
+/// `~/.config` on Linux, `%APPDATA%` on Windows. MTTS_CONFIG_DIR overrides
+/// it, which keeps tests away from the user's own lexicon (Windows resolves
+/// %APPDATA% through the shell API, so no environment variable reaches it).
 pub fn config_dir() -> PathBuf {
+    if let Some(p) = std::env::var_os("MTTS_CONFIG_DIR") {
+        return PathBuf::from(p);
+    }
     dirs::config_dir().unwrap_or_default().join("minimal-tts")
 }
 
