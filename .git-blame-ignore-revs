@@ -1,0 +1,6 @@
+# Formatting-only commits. GitHub's blame view skips these on its own; for
+# local blame, run once per clone:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Format the code with rustfmt
+5f6f4afc5653bea80127df92f4d06fb88b453f34
