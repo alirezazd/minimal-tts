@@ -23,21 +23,8 @@ try {
     }
     if (-not (Test-Path models\kokoro.onnx)) { throw 'models\kokoro.onnx missing: run scripts/get-models.sh' }
 
-    # espeak-ng 1.51 — the version the Ubuntu 24.04 AppImage build vendors, so
-    # both platforms phonemize identically. An administrative install unpacks
-    # the MSI without installing anything.
-    if (-not (Test-Path vendor\libespeak-ng.dll)) {
-        $msi = Join-Path $work 'espeak-ng-X64.msi'
-        $x = Join-Path $work 'espeak'
-        New-Item -ItemType Directory -Force $work, $x | Out-Null
-        curl.exe -L -f --retry 3 -o $msi https://github.com/espeak-ng/espeak-ng/releases/download/1.51/espeak-ng-X64.msi
-        if ($LASTEXITCODE) { throw 'espeak-ng download failed' }
-        $p = Start-Process msiexec -ArgumentList "/a `"$msi`" /qn TARGETDIR=`"$x`"" -Wait -PassThru
-        if ($p.ExitCode) { throw "msiexec /a failed ($($p.ExitCode))" }
-        New-Item -ItemType Directory -Force vendor | Out-Null
-        Copy-Item "$x\eSpeak NG\libespeak-ng.dll" vendor\
-        Copy-Item -Recurse "$x\eSpeak NG\espeak-ng-data" vendor\
-    }
+    # espeak-ng 1.51, the same version the AppImage vendors
+    & (Join-Path $PSScriptRoot get-espeak-windows.ps1)
 
     # VC++ runtime, app-local: both the exe and libespeak-ng.dll import it, and
     # a clean Windows doesn't have it. The loader searches the exe's directory
