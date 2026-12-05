@@ -75,10 +75,15 @@ pub fn find_espeak_data() -> Option<PathBuf> {
             return Some(c);
         }
     }
-    ["/usr/share/espeak-ng-data", "C:/Program Files/eSpeak NG/espeak-ng-data"]
-        .into_iter()
-        .map(PathBuf::from)
-        .find(|p| p.is_dir())
+    // Debian and Ubuntu install the data beside the library, not in /usr/share
+    [
+        "/usr/share/espeak-ng-data",
+        "/usr/lib/x86_64-linux-gnu/espeak-ng-data",
+        "C:/Program Files/eSpeak NG/espeak-ng-data",
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .find(|p| p.is_dir())
 }
 
 impl Espeak {
