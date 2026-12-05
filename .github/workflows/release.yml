@@ -31,7 +31,7 @@ jobs:
       name: ${{ steps.check.outputs.name }}
       publish: ${{ steps.check.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - id: check
         env:
@@ -83,7 +83,7 @@ jobs:
       # expands to one literal pattern in `case`, so nothing would be excluded.
       HOST_LIBS: '^(libc|libm|libpthread|libdl|librt|libstdc\+\+|libgcc_s)\.so\.|^ld-linux'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install build and packaging deps
         # The 24.04 runner image ships far fewer -dev packages than 22.04, so
@@ -103,7 +103,7 @@ jobs:
           # zsync              appimagetool shells out to zsyncmake for the update file
 
       - name: Cache cargo and build artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -113,7 +113,7 @@ jobs:
           restore-keys: cargo-
 
       - name: Cache model weights
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: models
           key: models-${{ hashFiles('scripts/get-models.sh') }}
@@ -171,7 +171,7 @@ jobs:
           test -s /tmp/check.wav
           rm -rf squashfs-root
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: appimage
           path: |
@@ -187,10 +187,10 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cache cargo and build artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -200,7 +200,7 @@ jobs:
           restore-keys: cargo-windows-
 
       - name: Cache model weights
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: models
           key: models-windows-${{ hashFiles('scripts/get-models.sh') }}
@@ -259,7 +259,7 @@ jobs:
             Rename-Item vendor.off vendor
           }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: |
@@ -277,7 +277,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
