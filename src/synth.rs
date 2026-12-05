@@ -2,11 +2,13 @@
 
 use crate::g2p::{G2p, MAX_PHONEME_LENGTH};
 use anyhow::{bail, Context, Result};
+use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Tensor;
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 pub const SAMPLE_RATE: u32 = 24_000;
 /// Low-pass cutoff (Hz) for male/other voices: their speech ends ~6 kHz, so this
@@ -335,10 +337,21 @@ fn levenshtein(a: &str, b: &str) -> usize {
     prev[b.len()]
 }
 
+/// The process's one ONNX Runtime environment. ort refuses to build a second,
+/// even after the first is dropped, so every Synthesizer shares this one.
+fn ort_env() -> Result<Environment> {
+    static ENV: Mutex<Option<Environment>> = Mutex::new(None);
+    let mut env = ENV.lock().unwrap_or_else(PoisonError::into_inner);
+    if env.is_none() {
+        *env = Some(ort::init().build()?);
+    }
+    Ok(env.clone().expect("set above"))
+}
+
 impl Synthesizer {
     pub fn new(g2p: G2p) -> Result<Self> {
         let dir = models_dir();
-        let sess = Session::builder()?.commit_from_file(resolve_model(&dir)?)?;
+        let sess = Session::builder(&ort_env()?)?.commit_from_file(resolve_model(&dir)?)?;
         let voices = load_voices(&dir.join("voices-v1.0.bin"))?;
         Ok(Self { sess, voices, g2p, solo_cache: Default::default() })
     }
